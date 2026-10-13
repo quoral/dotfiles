@@ -16,11 +16,11 @@ function cw --description "Claude workspace: create/switch to project workspace 
     set -l project_dir
     if test -n "$argv[1]"
         set project_dir (fd -H -t d '^\.git$' ~/Code -d 4 --no-ignore --prune \
-            --exclude reviews --exclude sandbox --exclude node_modules \
+            --exclude reviews --exclude sandbox --exclude node_modules --exclude '.golangci-lint-cache' \
             --exec dirname {} | fzf -q "$argv[1]" --select-1 --exit-0)
     else
         set project_dir (fd -H -t d '^\.git$' ~/Code -d 4 --no-ignore --prune \
-            --exclude reviews --exclude sandbox --exclude node_modules \
+            --exclude reviews --exclude sandbox --exclude node_modules --exclude '.golangci-lint-cache' \
             --exec dirname {} | string replace "$HOME/Code/" '' \
             | fzf --prompt="Project: " \
             | string replace -r '^' "$HOME/Code/")

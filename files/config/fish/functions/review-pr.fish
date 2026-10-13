@@ -97,7 +97,7 @@ Based on the feedback, propose specific edits to SKILL.md. Ask me questions if y
 
         # Search for repo in ~/Code by matching git remote
         set -l target_url "github.com/$org/$repo"
-        for git_dir in (fd --glob -H -t d '**/.git' ~/Code -d 5 --min-depth 2 --no-ignore --exec dirname {})
+        for git_dir in (fd -H -t d '^\.git$' ~/Code -d 5 --min-depth 2 --no-ignore --prune --exclude reviews --exclude node_modules --exclude '.golangci-lint-cache' --exec dirname {})
             set -l remote_url (git -C "$git_dir" remote get-url origin 2>/dev/null)
             if string match -q "*$target_url*" -- "$remote_url"
                 set repo_path "$git_dir"
@@ -119,7 +119,7 @@ Based on the feedback, propose specific edits to SKILL.md. Ask me questions if y
 
         # Search for repo in ~/Code
         set -l target_url "github.com/$org/$repo"
-        for git_dir in (fd --glob -H -t d '**/.git' ~/Code -d 5 --min-depth 2 --no-ignore --exec dirname {})
+        for git_dir in (fd -H -t d '^\.git$' ~/Code -d 5 --min-depth 2 --no-ignore --prune --exclude reviews --exclude node_modules --exclude '.golangci-lint-cache' --exec dirname {})
             set -l remote_url (git -C "$git_dir" remote get-url origin 2>/dev/null)
             if string match -q "*$target_url*" -- "$remote_url"
                 set repo_path "$git_dir"
