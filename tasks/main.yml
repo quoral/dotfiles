@@ -2,17 +2,17 @@
   apt:
     name: parallel
   become: True
-  when: ansible_distribution == "Ubuntu"
+  when: ansible_facts['distribution'] == "Ubuntu"
 
 - name: "Install parellel"
   community.general.pacman:
     name: parallel
   become: True
-  when: ansible_distribution == "Archlinux"
+  when: ansible_facts['distribution'] == "Archlinux"
 
 - name: "USER: Ensure all basefolders are created"
   file:
-    dest: "{{ ansible_env.HOME }}/{{ item.dest | dirname }}"
+    dest: "{{ ansible_facts['env']['HOME'] }}/{{ item.dest | dirname }}"
     state: directory
   with_items: "{{ links }}"
   tags:
@@ -21,7 +21,7 @@
 - name: "USER: Ensure all symlinks are placed"
   file:
     src: "{{dotfiles_location}}/files/{{ item.src }}"
-    dest: "{{ ansible_env.HOME }}/{{ item.dest }}"
+    dest: "{{ ansible_facts['env']['HOME'] }}/{{ item.dest }}"
     state: link
     force: yes
   with_items: "{{ links }}"
@@ -56,4 +56,4 @@
     - desktop-files
   become: True
   notify: changed-desktop-files
-  when: ansible_distribution == "Ubuntu" or ansible_distribution == "Archlinux"
+  when: ansible_facts['distribution'] == "Ubuntu" or ansible_facts['distribution'] == "Archlinux"
