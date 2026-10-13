@@ -77,6 +77,27 @@ For changes with significant deletions:
 - Check for remaining references
 - Confirm deleted functionality is covered by remaining code
 
+### Exhaustive Enumeration for Cross-Cutting Fixes
+
+When your change fixes a bug that could exist in multiple places, enumerate ALL instances of the pattern and verify each one:
+
+1. Grep for the pattern across the entire repo
+2. For each instance, verify it either has the fix or correctly doesn't need it
+3. Document the enumeration in the report
+
+Don't ship a partial fix.
+
+### Split Transaction Detection
+
+**Always check for split transactions in your handler code.** When validation and mutation happen in separate transactions, there's a TOCTOU window. This is a must-fix — no exceptions.
+
+Check for:
+- Validate-then-write where the validation query and the write query use different transactions
+- Read-check-write patterns where the read is outside the write transaction
+- Any handler that reads state, makes a decision, then writes in a separate transaction
+
+You wrote the code — if there's a split transaction, fix it before the PR goes up.
+
 ## Fast Mode
 
 1. **Gather the diff:**
@@ -84,24 +105,31 @@ For changes with significant deletions:
    git diff main...HEAD
    ```
 
-2. **Scan against feedback patterns:**
+2. **Repo Rules Audit (inline):** Read all rule sources (CLAUDE.md, ADRs, convention docs) and check each rule against the diff. Also sample 2-3 similar files for implicit conventions. Fix violations immediately — must-fix in self-review.
+
+3. **Comment Hunting (inline):** Scan every changed file for excessive/unnecessary comments (see Comment Hunting section). Remove them immediately.
+
+4. **Scan against feedback patterns:**
    - Read `feedback-patterns.md` in this skill directory
    - Check the diff for each known pattern
    - Flag matches with specific line references
 
-3. **Quick domain checks:**
+5. **Quick domain checks:**
    - Obvious bugs, typos, debug leftovers
    - Missing error handling at boundaries
+   - Split transactions in handler code — validate-then-write across transaction boundaries
    - TODOs or FIXMEs that shouldn't ship
    - Hardcoded values that should be config
    - YAGNI violations — anything that serves hypothetical future needs
    - Pattern divergence — does new code follow established conventions?
 
-4. **Report** using the format below.
+6. **Report** using the format below.
 
 ## Thorough Mode
 
 Run **iterative review rounds** using parallel Explore subagents. Each round launches 2-3 agents with distinct review focuses drawn from the review domains and investigation techniques. Fix issues between rounds. Stop when a round surfaces no must-fix items.
+
+**Before rounds begin**, run the Repo Rules Audit and Comment Hunting passes (see below). These are mandatory — fix all violations before proceeding to rounds.
 
 ### Round Structure
 
@@ -196,6 +224,67 @@ After all review rounds are complete and fixes applied, do one final pass throug
 5. If this pass surfaces must-fix items: fix them and re-run the adversarial pass
 
 This pass is what makes `/goal` composition work. The goal evaluator checks the verdict — if the adversarial pass found issues, the verdict says so and `/goal` keeps the session alive for another cycle.
+
+## Repo Rules Audit
+
+**Mandatory for every self-review.** You wrote the code and you know the rules — every violation is a must-fix.
+
+### How It Works
+
+Launch a dedicated agent (or do it inline for fast mode) that:
+
+1. **Collects all rule sources in the repo:**
+   - `CLAUDE.md` (project root and any workspace-level files)
+   - ADRs (Architecture Decision Records)
+   - Convention/style docs (`CONVENTIONS.md`, `STYLE.md`, etc.)
+   - Linting and formatting configs
+
+2. **Enumerates each rule as a discrete checklist item.** Don't summarize — list each rule individually.
+
+3. **For each rule, checks every changed file:**
+   - Does any changed code violate this rule?
+   - Does any new code miss applying this rule?
+
+4. **Samples similar files for implicit conventions.** Find 2-3 files in the same directory or feature area. Compare naming, structure, error handling, imports. Flag any deviation — "every other handler in this directory does X, but your new handler doesn't."
+
+### Severity in Self-Review
+
+- Explicit documented rules (CLAUDE.md, ADRs): **must-fix**. No exceptions — you wrote the code.
+- Implicit conventions from pattern sampling: **should-fix**. If you're deliberately diverging, document why in the code.
+
+## Comment Hunting
+
+**Mandatory for every self-review.** LLM-assisted code frequently ships with verbose comments that explain what the code already says. You must catch and remove these before the PR goes up.
+
+### What to Remove
+
+1. **Comments that describe what the code does** — well-named functions and variables already communicate this.
+2. **Multi-line comment blocks and docstrings** that could be one line or zero lines.
+3. **Comments referencing the current task, PR, or ticket** — "Added for the auth flow refactor", "Handles the case from issue #123". These belong in the PR description and rot.
+4. **Commented-out code** — delete it. Version control exists.
+5. **Redundant JSDoc/GoDoc** that restates the function signature.
+6. **Section separator comments** — `// ===== HELPERS =====`. Let the code structure speak.
+
+### What to Keep
+
+Comments that explain WHY — a hidden constraint, a subtle invariant, a workaround for a specific bug, behavior that would surprise a reader.
+
+### Severity in Self-Review
+
+All violations are **must-fix**. You wrote these comments — remove them before the PR.
+
+## Common Safe-to-Drop Patterns
+
+When synthesizing agent findings, these patterns are consistently safe to drop. Don't waste fix cycles on them:
+
+1. **Pre-existing patterns not introduced by your change** — out of scope. File a follow-up if it matters.
+2. **Findings that would produce obvious failures if they regressed** — compilation errors, test failures, immediate crashes will surface naturally. Only fix risks with silent failure modes.
+3. **Generated code content** — unless your change modified the codegen templates/config, in which case review the generated output too.
+
+**Never safe to drop in self-review:**
+- Split transactions / TOCTOU in handler code — always fix (see Split Transaction Detection)
+- Documented rule violations — always fix (see Repo Rules Audit)
+- Excessive comments — always fix (see Comment Hunting)
 
 ## Supplementary Skill Assessment
 

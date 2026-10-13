@@ -30,22 +30,25 @@ Execute these steps in order:
 
 1. [ ] Read PR metadata from `.review/pr-meta.json`
 2. [ ] Understand the PR context (title, description, base branch)
-3. [ ] Determine review mode:
-   - **Code review** (default): changes are primarily code → continue to step 4
-   - **Plan + code review**: PR includes a plan/design doc alongside implementation → verify plan first (see Plan + Code PRs), then continue to step 4 for the implementation
+3. [ ] Verify local checkout matches PR head (see Stale Local Checkout) — if stale, pull or use `gh api` for current state
+4. [ ] Determine review mode:
+   - **Code review** (default): changes are primarily code → continue to step 5
+   - **Plan + code review**: PR includes a plan/design doc alongside implementation → verify plan first (see Plan + Code PRs), then continue to step 5 for the implementation
    - **Discussion review**: changes are architecture docs, RFCs, or design proposals → follow Discussion Mode flow
-4. [ ] Analyze changed files and determine batching strategy (consider Pre-Batch Research Phase first for architectural PRs)
-5. [ ] Propose batch groupings to reviewer for approval (autonomous: decide batching, proceed directly)
-6. [ ] For each batch:
+5. [ ] Analyze changed files and determine batching strategy (consider Pre-Batch Research Phase first for architectural PRs)
+6. [ ] Propose batch groupings to reviewer for approval (autonomous: decide batching, proceed directly)
+7. [ ] Launch Repo Rules Audit and Comment Hunting agents in parallel with batch review (see dedicated sections below)
+8. [ ] For each batch:
    - [ ] Analyze changes in the batch
    - [ ] For simple batches: summarize → draft comments → confirm
    - [ ] For complex batches: investigate usage → surface findings → draft comments
+   - [ ] Queue each finding with `roci review finding` as you go
    - [ ] Present draft comments with inline diff view
    - [ ] Wait for reviewer approval/edits before proceeding (autonomous: skip — continue to next batch)
-7. [ ] Before submitting: dedupe against existing reviews and automated bot comments (see Deduping Against Prior Reviews)
-8. [ ] After all batches reviewed, summarize overall review
-9. [ ] Submit comments after final confirmation (autonomous: submit directly)
-10. [ ] Capture session learnings in `.review/session-feedback.md`
+9. [ ] Before submitting: merge Repo Rules Audit and Comment Hunting findings into queued findings, then dedupe against existing reviews and automated bot comments (see Deduping Against Prior Reviews)
+10. [ ] After all batches reviewed, summarize overall review
+11. [ ] Submit with `roci review submit` after final confirmation (autonomous: submit directly)
+12. [ ] Capture session learnings in `.review/session-feedback.md`
 
 ## Review Domains
 
@@ -79,6 +82,7 @@ Choose batching strategy based on the PR structure:
    - **Scaffolding PRs** — stubs, wiring, and boilerplate where all files are tightly coupled
    - **PRs with extensive prior review coverage** — when 2+ prior review rounds already covered the implementation details, your value-add is cross-cutting concerns, not file-by-file analysis
    - **Small PRs that obviously mirror an existing pattern** — even without a cited precedent, if the pattern is clear from context
+   - **Dependency/upgrade PRs** — mechanical version bumps, lockfile changes, and generated code updates. Skip file-by-file. Instead, hunt for behavioral changes with targeted investigation agents: telemetry/observability changes, test fake behavior differences, breaking API changes, lockfile hygiene (no incidental dependency bumps), and hook/config completeness. The actual logic change is usually in 1-2 config or template files — focus there.
 
 ### Batch Priority
 
@@ -117,9 +121,12 @@ Batch 3: Tests (2 files)
 Approve this batching, or suggest different groupings?
 ```
 
-### Skip Generated Code
+### Generated Code
 
-Identify and skip generated files (e.g., `api.gen.go`, `client.gen.go`, sqlc output, protobuf stubs) and machine-generated implementation plans included in PRs. These are mechanically derived from specs or tools — review the specs and the actual implementation, not the generated artifacts.
+Identify generated files (e.g., `api.gen.go`, `client.gen.go`, sqlc output, protobuf stubs) and machine-generated implementation plans included in PRs.
+
+- **PR does NOT change codegen templates/config:** Skip the generated output — review the specs and the actual implementation, not the generated artifacts.
+- **PR changes codegen templates, config, or tooling:** Review the generated output too. The generated code is the observable effect of the template change — verify it matches intent. Focus on a representative sample rather than every generated file.
 
 ## Pre-Batch Research Phase
 
@@ -352,6 +359,102 @@ When a PR modifies how a field is written, read, or propagated, trace all paths 
 
 This catches silent shadowing (old write path overwriting new field post-backfill) and propagation gaps (config that reaches one layer but not another). Particularly valuable for schema changes where multiple write paths converge on the same column.
 
+### Exhaustive Enumeration for Cross-Cutting Fixes
+
+When a PR fixes a bug that could exist in multiple places, enumerate ALL instances of the pattern and verify each one:
+
+1. Grep for the pattern across the entire repo (e.g., all `DirectionPrev` paths, all handlers that do X)
+2. For each instance, verify it either has the fix or correctly doesn't need it
+3. Document the enumeration: "Found 9 instances, 6 fixed in this PR, 3 correctly excluded because..."
+
+This prevents partial fixes where some instances are patched and others silently remain broken.
+
+### Split Transaction Detection
+
+**Always flag split transactions in handler code.** When validation and mutation happen in separate transactions, there's a TOCTOU window where the validated state can change before the write executes.
+
+Check for:
+- Validate-then-write where the validation query and the write query use different transactions
+- Read-check-write patterns where the read is outside the write transaction
+- Any handler that reads state, makes a decision, then writes in a separate transaction
+
+This is never safe to drop — even if the race window is narrow, it's a correctness issue. The fix is to move validation into the same transaction as the write, or use optimistic concurrency control.
+
+## Repo Rules Audit
+
+**Every review gets a dedicated agent that systematically checks every documented rule against the diff.** This is not incidental — it's exhaustive and purposeful. Launch this agent in parallel with batch review (step 7 in the checklist).
+
+### Agent Brief
+
+The agent must:
+
+1. **Collect all rule sources in the repo:**
+   - `CLAUDE.md` (project root and any workspace-level files)
+   - ADRs (Architecture Decision Records)
+   - Convention/style docs (`CONVENTIONS.md`, `STYLE.md`, etc.)
+   - Linting and formatting configs (as a sanity check)
+
+2. **Enumerate each rule as a discrete checklist item.** Don't summarize — list each rule individually.
+
+3. **For each rule, check every changed file:**
+   - Does any changed code violate this rule?
+   - Does any new code miss applying this rule?
+   - Are there patterns in the diff that contradict the rule?
+
+4. **Sample similar files for implicit conventions.** Find 2-3 files in the same directory or feature area as each changed file. Compare naming, structure, error handling, imports, and patterns. Flag deviations — "every other handler in this directory does X, but this new handler doesn't."
+
+5. **Report violations with:**
+   - The specific rule (quote it or link to the source)
+   - The file and line number
+   - Why it's a violation
+   - Suggested fix
+
+### Severity Mapping
+
+- Explicit documented rules (CLAUDE.md, ADRs): **important** or **blocking**
+- Implicit conventions from pattern sampling: **suggestion**
+
+### Merging Findings
+
+Before submission (step 9), merge the rules audit findings into the draft comments. Dedupe against batch-level findings — if a batch already caught the same issue, drop the rules audit duplicate.
+
+## Comment Hunting
+
+**Every review gets a dedicated agent that hunts for excessive, unnecessary, or LLM-generated comments in the changed code.** LLM-assisted code frequently ships with verbose comments that explain what the code already says. These are noise and should be flagged for removal.
+
+### Agent Brief
+
+The agent must read every changed file in the diff and flag:
+
+1. **Comments that describe what the code does** — well-named functions and variables already communicate this. `// Loop through users and filter active ones` above `users.filter(u => u.active)` is pure noise.
+2. **Multi-line comment blocks and docstrings** that could be one line or zero lines.
+3. **Comments referencing the current task, PR, or ticket** — "Added for the auth flow refactor", "Handles the case from issue #123". These belong in the PR description and rot as the codebase evolves.
+4. **Commented-out code** — dead code should be deleted, not commented out. Version control exists.
+5. **Redundant JSDoc/GoDoc** that restates the function signature — `@param name The name` adds nothing.
+6. **Section separator comments** — `// ===== HELPERS =====` or `// --- Private Methods ---`. Let the code structure speak.
+
+### What to keep
+
+Only flag removal. Don't flag comments that explain WHY — a hidden constraint, a subtle invariant, a workaround for a specific bug, behavior that would surprise a reader. These are valuable.
+
+### Severity
+
+All comment hunting findings are **suggestion** severity. Frame as: "This comment restates what the code already says — consider removing."
+
+## Common Safe-to-Drop Patterns
+
+These patterns are consistently safe to drop based on accumulated review experience. Don't force comments where these apply:
+
+1. **Pre-existing patterns not introduced by this PR** — if the concern exists in the codebase already and this PR didn't introduce or worsen it, it's out of scope. Mention it as a follow-up at most.
+2. **Issues already raised and addressed by prior reviewers** — drop entirely, don't add noise.
+3. **Issues already raised and unresolved by prior reviewers** — drop entirely, don't pile on.
+4. **Cosmetic/naming nitpicks with no functional impact** — unless they violate a documented convention (which the Rules Audit catches).
+5. **Future/Phase 2 concerns documented as out of scope** — if the PR explicitly defers something and documents it, trust that it's tracked.
+6. **Findings that would produce obvious failures if they regressed** — if a future change would trigger a compilation error, test failure, or immediate crash, skip the comment. Only flag risks where the failure mode would be silent.
+7. **Generated code content** — unless the PR changes the codegen templates/config (see Generated Code).
+
+**Not safe to drop:** Split transactions / TOCTOU in handler code — always flag these (see Split Transaction Detection).
+
 ## Deduping Against Prior Reviews
 
 **Timing depends on prior review density.**
@@ -409,6 +512,15 @@ This would change lines X-Y of ~/.claude/skills/code-reviewer.md
 
 ## Submitting Comments
 
+Queue each finding as you discover it during batch review:
+
+```bash
+roci review finding --path "src/file.ts" --line 45 --severity important \
+  --body "Description of the issue"
+```
+
+Severity mapping: blocking → `critical`, important → `important`, suggestion → `suggestion`, nitpick → `nitpick`. For questions, use `suggestion`.
+
 After all batches are reviewed and comments approved:
 
 1. Summarize the review:
@@ -421,43 +533,25 @@ After all batches are reviewed and comments approved:
    Ready to submit these 5 comments to the PR?
    ```
 
-**Do not submit a review verdict (approve / request-changes) unless the reviewer explicitly asks.** Always use `"event": "COMMENT"` by default. When the reviewer wants to approve alongside comments, use `"event": "APPROVE"` instead. Offer both options:
+**Do not submit a review verdict (approve / request-changes) unless the reviewer explicitly asks.** Always use `--verdict comment` by default. When the reviewer wants to approve alongside comments, use `--verdict approve` instead. Offer both options:
 ```
 Ready to submit. Post as:
 a) Comments only (no verdict)
 b) Approve with comments
 ```
 
-2. Only after explicit "yes" / "submit" / "go ahead", submit via `gh api`:
+2. Only after explicit "yes" / "submit" / "go ahead" (autonomous: submit directly), submit via `roci review submit`:
    ```bash
-   # Inline comments require JSON file input
-   cat > /tmp/review.json << 'EOF'
-   {
-     "commit_id": "abc123...",
-     "body": "Review summary here",
-     "event": "COMMENT",
-     "comments": [
-       {"path": "src/file.ts", "line": 45, "body": "Comment text..."}
-     ]
-   }
-   EOF
-   gh api repos/{owner}/{repo}/pulls/{pr}/reviews --method POST --input /tmp/review.json
+   roci review submit --repo {owner}/{repo} --pr {number} \
+     --verdict comment --body "Review summary narrative here"
    ```
 
-### Pending Reviews
-
-If the reviewer already has a pending (draft) review on the PR, the REST endpoints `POST /pulls/comments` and `POST /pulls/reviews` will both return 422. In this case, use the GraphQL `addPullRequestReviewThread` mutation with the `pullRequestReviewId` instead:
-
-```bash
-gh api graphql -f query='
-  mutation($reviewId: ID!, $path: String!, $line: Int!, $body: String!) {
-    addPullRequestReviewThread(input: {
-      pullRequestReviewId: $reviewId, path: $path, line: $line, body: $body
-    }) { thread { id } }
-  }' -f reviewId="..." -f path="src/file.ts" -F line=45 -f body="Comment text"
-```
-
-Note: the `line` field returned by REST for GraphQL-created review threads shows `null` — this is a known quirk, not an error.
+This handles everything atomically:
+- Posts queued findings as inline PR comments (with severity badges)
+- Appends a collapsible summary of all findings to the review body
+- Pre-filters findings against the diff — out-of-diff findings appear in the body but not as inline comments
+- Dismisses any stale CHANGES_REQUESTED reviews from you before posting
+- Cleans up the `.review/findings.json` queue after submission
 
 ## Aborting Review
 
