@@ -120,6 +120,28 @@ links:
     dest: .claude/skills/self-review
   - src: config/claude/skills/linear
     dest: .claude/skills/linear
+  - src: config/claude/skills/ship-this
+    dest: .claude/skills/ship-this
+  # Same skills and global instructions, shared with Codex ($CODEX_HOME)
+  - src: config/codex/config.toml
+    dest: .codex/config.toml
+  - src: config/claude/CLAUDE.md
+    dest: .codex/AGENTS.md
+  - src: config/claude/skills/code-reviewer
+    dest: .codex/skills/code-reviewer
+  - src: config/claude/skills/brainstorming
+    dest: .codex/skills/brainstorming
+  - src: config/claude/skills/systematic-debugging
+    dest: .codex/skills/systematic-debugging
+  - src: config/claude/skills/verification-before-completion
+    dest: .codex/skills/verification-before-completion
+  - src: config/claude/skills/self-review
+    dest: .codex/skills/self-review
+  - src: config/claude/skills/linear
+    dest: .codex/skills/linear
+  - src: config/claude/skills/ship-this
+    dest: .codex/skills/ship-this
+
   - src: config/claude/settings.json
     dest: .claude/settings.json
   - src: config/claude/keybindings.json
