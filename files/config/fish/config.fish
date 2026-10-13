@@ -71,20 +71,6 @@ for f in $DIR/company/*.fish
     . $f
 end
 
-# ASDF configuration code
-if test -z $ASDF_DATA_DIR
-    set _asdf_shims "$HOME/.asdf/shims"
-else
-    set _asdf_shims "$ASDF_DATA_DIR/shims"
-end
-
-# Do not use fish_add_path (added in Fish 3.2) because it
-# potentially changes the order of items in PATH
-if not contains $_asdf_shims $PATH
-    set -gx --prepend PATH $_asdf_shims
-end
-set --erase _asdf_shims
-
 #Homebrew data reader
 if test -d (brew --prefix)"/share/fish/completions"
     set -p fish_complete_path (brew --prefix)/share/fish/completions
@@ -105,9 +91,7 @@ switch (uname)
             end
         end
     case Darwin
-        # Under Colima the below are required for test containers to work.
-        export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
-        export DOCKER_HOST="unix://$HOME/.colima/docker.sock"
+        export DOCKER_HOST="unix://$HOME/.socktainer/container.sock"
 
         # Pain, but XDD is not configured by default on MacOS.
         # This fixes some misbehaving clients.
@@ -115,10 +99,6 @@ switch (uname)
         if status --is-interactive
 
         end
-end
-
-if status --is-interactive
-    rbenv init - --no-rehash fish | source
 end
 
 # pnpm

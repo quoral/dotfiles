@@ -7,13 +7,7 @@ pyclean () {
 export LC_ALL=en_US.UTF-8
 export LANG=en_US.UTF-8
 
-
 export GOPATH="$HOME/Code/go"
-
 
 export PATH=/usr/local/bin:$HOME/bin:$GOPATH/bin:$PATH
 
-
-if which pyenv > /dev/null; then
-    eval "$(pyenv init -)";
-fi
