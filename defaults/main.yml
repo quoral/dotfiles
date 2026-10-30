@@ -165,6 +165,8 @@ links:
     dest: /wallpapers/mountains.jpg
   - src: wallpapers/colorful_river.png
     dest: /wallpapers/colorful_river.png
+  - src: wallpapers/astronaut_monolith_ultrawide.jpg
+    dest: /wallpapers/astronaut_monolith_ultrawide.jpg
 
   - src: bin/1pass.py
     dest: /.local/bin/1pass.py
